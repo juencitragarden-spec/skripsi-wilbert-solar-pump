@@ -1,0 +1,124 @@
+ "use client";
+
+import { useEffect, useState } from "react";
+import { onValue, ref, set } from "firebase/database";
+import {
+  Activity, BatteryCharging, Droplets, Gauge, Sun, Zap, Power,
+  Wifi, WifiOff, RefreshCw, ShieldCheck, Settings2
+} from "lucide-react";
+import { database, firebaseConfigured } from "@/lib/firebase";
+import type { PumpStatus, PumpCommand } from "@/lib/pump";
+
+const demo: PumpStatus = {
+  online: false, pumpOn: false, mode: "AUTO",
+  panelVoltage: 0, panelCurrent: 0, panelPower: 0,
+  batteryVoltage: 0, batteryPercent: 0, energyWh: 0,
+  soilPercent: 0, soilRaw: 0, soilOK: false,
+  solarStatus: "Menunggu data ESP32", fault: null
+};
+
+function Metric({ icon: Icon, title, value, unit, tone = "" }: {
+  icon: React.ElementType; title: string; value: string | number; unit?: string; tone?: string
+}) {
+  return <article className="metric">
+    <div className={`metric-icon ${tone}`}><Icon size={20}/></div>
+    <div className="metric-copy"><span>{title}</span><strong>{value}<small>{unit}</small></strong></div>
+  </article>;
+}
+
+export default function Home() {
+  const [status, setStatus] = useState<PumpStatus>(demo);
+  const [connected, setConnected] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("Dashboard siap");
+
+  useEffect(() => {
+    if (!database || !firebaseConfigured) return;
+    const statusRef = ref(database, "solarPump/status");
+    const unsubscribe = onValue(statusRef, (snapshot) => {
+      if (snapshot.exists()) {
+        setStatus({ ...demo, ...snapshot.val() });
+        setConnected(true);
+        setMessage("Data ESP32 diterima dari Firebase.");
+      } else {
+        setConnected(false);
+        setMessage("Belum ada data pada /solarPump/status");
+      }
+    }, () => {
+      setConnected(false);
+      setMessage("Tidak dapat membaca Firebase. Periksa konfigurasi dan Rules.");
+    });
+    return () => unsubscribe();
+  }, []);
+
+  async function sendCommand(command: Partial<PumpCommand>) {
+    if (!database || !firebaseConfigured) {
+      setMessage("Isi konfigurasi Firebase terlebih dahulu.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const payload: PumpCommand = {
+        ...command,
+        requestedAt: Date.now(),
+        source: "web"
+      };
+      await set(ref(database, "solarPump/commands"), payload);
+      setMessage("Perintah terkirim ke Firebase. Menunggu konfirmasi ESP32.");
+    } catch {
+      setMessage("Perintah gagal dikirim. Periksa koneksi dan Database Rules.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const online = Boolean(status.online && connected);
+  const updated = status.updatedAt ? new Date(status.updatedAt).toLocaleString("id-ID") : "Belum tersedia";
+
+  return <main className="shell">
+    <aside className="sidebar">
+      <div className="brand"><div className="brand-mark"><Sun size={22}/></div><div><b>Skripsi Wilbert</b><span>Solar Pump</span></div></div>
+      <nav><a className="active" href="/"><Gauge size={18}/> Dashboard</a><a href="/data"><Activity size={18}/> Data & Grafik</a><a href="/pengaturan"><Settings2 size={18}/> Pengaturan</a></nav>
+      <div className="side-bottom"><ShieldCheck size={17}/><span>Monitoring System<br/><b>Web Base v0.1</b></span></div>
+    </aside>
+
+    <section className="content">
+      <header className="topbar">
+        <div><p className="eyebrow">SOLAR WATER SYSTEM</p><h1>Dashboard Monitoring</h1><p className="subhead">Pantau kondisi panel surya, baterai, dan pompa secara realtime.</p></div>
+        <div className={`connection ${online ? "is-online" : ""}`}>{online ? <Wifi size={16}/> : <WifiOff size={16}/>}<span>{online ? "ESP32 Online" : "ESP32 Offline"}</span></div>
+      </header>
+
+      {!firebaseConfigured && <div className="notice"><b>Firebase belum dikonfigurasi.</b> Salin <code>.env.example</code> menjadi <code>.env.local</code>, isi konfigurasi Firebase, lalu jalankan ulang web.</div>}
+
+      <div className="section-head"><h2>Data Utama</h2><span>Update: {updated}</span></div>
+      <div className="metrics">
+        <Metric icon={Sun} title="Tegangan Panel" value={Number(status.panelVoltage ?? 0).toFixed(1)} unit=" V" tone="amber"/>
+        <Metric icon={Zap} title="Arus Panel" value={Number(status.panelCurrent ?? 0).toFixed(2)} unit=" A" tone="blue"/>
+        <Metric icon={Activity} title="Daya Panel" value={Number(status.panelPower ?? 0).toFixed(0)} unit=" W" tone="violet"/>
+        <Metric icon={BatteryCharging} title="Tegangan Baterai" value={Number(status.batteryVoltage ?? 0).toFixed(2)} unit=" V" tone="green"/>
+        <Metric icon={Gauge} title="Baterai" value={Number(status.batteryPercent ?? 0).toFixed(0)} unit=" %" tone="green"/>
+        <Metric icon={Zap} title="Energi" value={Number(status.energyWh ?? 0).toFixed(0)} unit=" Wh" tone="amber"/>
+        <Metric icon={Droplets} title="Soil Moisture" value={status.soilOK === false ? "--" : Number(status.soilPercent ?? 0).toFixed(1)} unit=" %" tone="blue"/>
+      </div>
+
+      <div className="main-grid">
+        <section className="panel pump-panel">
+          <div className="panel-title"><div><p className="eyebrow">PUMP CONTROL</p><h2>Kontrol Pompa</h2></div><span className={`pill ${status.pumpOn ? "pill-on" : ""}`}>{status.pumpOn ? "● Berjalan" : "● Mati"}</span></div>
+          <div className="pump-visual"><div className={`pump-ring ${status.pumpOn ? "running" : ""}`}><Droplets size={42}/><span>{status.pumpOn ? "PUMP ON" : "PUMP OFF"}</span></div></div>
+          <div className="mode-row"><span>Mode operasi</span><div className="mode-buttons"><button className={status.mode === "AUTO" ? "selected" : ""} disabled={busy} onClick={() => sendCommand({mode:"AUTO"})}>AUTO</button><button className={status.mode === "MANUAL" ? "selected" : ""} disabled={busy} onClick={() => sendCommand({mode:"MANUAL"})}>MANUAL</button></div></div>
+          <div className="control-buttons"><button className="start" disabled={busy || status.mode === "AUTO"} onClick={() => sendCommand({pump:"ON"})}><Power size={17}/> Pompa ON</button><button className="stop" disabled={busy} onClick={() => sendCommand({pump:"OFF"})}><Power size={17}/> Pompa OFF</button></div>
+          <p className="helper">Perintah dikirim ke Firebase. Pastikan ESP32 sudah membaca path perintah dan proteksi pompa aktif.</p>
+        </section>
+
+        <section className="panel system-panel">
+          <div className="panel-title"><div><p className="eyebrow">SYSTEM HEALTH</p><h2>Status Sistem</h2></div><RefreshCw size={18} className="muted"/></div>
+          <div className="health-row"><span className="health-dot" /><div><b>Koneksi Firebase</b><small>{firebaseConfigured ? (connected ? "Realtime tersambung" : "Menunggu data") : "Belum dikonfigurasi"}</small></div></div>
+          <div className="health-row"><span className={`health-dot ${status.fault ? "fault" : ""}`} /><div><b>Proteksi / Alarm</b><small>{status.fault || "Tidak ada alarm yang dilaporkan"}</small></div></div>
+          <div className="health-row"><span className="health-dot" /><div><b>Status Solar</b><small>{status.solarStatus || "Data belum diterima"}</small></div></div>
+          <div className="system-message"><b>Pesan</b><p>{message}</p></div>
+        </section>
+      </div>
+      <footer>Skripsi Wilbert Solar Pump Monitor <span>•</span> Web Base v0.2 <span>•</span> Firebase Realtime Database</footer>
+    </section>
+  </main>;
+}
