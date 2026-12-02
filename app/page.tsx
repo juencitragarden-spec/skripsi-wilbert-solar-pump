@@ -19,6 +19,13 @@ const demo: PumpStatus = {
   panelPower: 0,
   batteryVoltage: 0,
   batteryPercent: 0,
+  batteryCurrent: 0,
+  batteryCurrentValid: false,
+  batteryPower: 0,
+  pumpVoltage: 0,
+  pumpCurrent: 0,
+  pumpCurrentValid: false,
+  pumpPower: 0,
   energyWh: 0,
   soilPercent: 0,
   soilRaw: 0,
@@ -158,6 +165,21 @@ export default function Home() {
       ? new Date(lastUpdate).toLocaleString("id-ID")
       : "Belum tersedia";
 
+  // Field tambahan dari firmware Solar Pump Monitor V1.4.x
+  // Cast ini menjaga kompatibilitas jika lib/pump.ts belum diperbarui.
+  const sensorStatus = status as PumpStatus & {
+    batteryCurrent?: number;
+    batteryCurrentValid?: boolean;
+    batteryPower?: number;
+    pumpVoltage?: number;
+    pumpCurrent?: number;
+    pumpCurrentValid?: boolean;
+    pumpPower?: number;
+  };
+
+  const batteryCurrentValid = sensorStatus.batteryCurrentValid === true;
+  const pumpCurrentValid = sensorStatus.pumpCurrentValid === true;
+
   return (
     <main className="shell">
       <aside className="sidebar">
@@ -227,30 +249,6 @@ export default function Home() {
 
         <div className="metrics">
           <Metric
-            icon={Sun}
-            title="Tegangan Panel"
-            value={Number(status.panelVoltage ?? 0).toFixed(1)}
-            unit=" V"
-            tone="amber"
-          />
-
-          <Metric
-            icon={Zap}
-            title="Arus Panel"
-            value={Number(status.panelCurrent ?? 0).toFixed(2)}
-            unit=" A"
-            tone="blue"
-          />
-
-          <Metric
-            icon={Activity}
-            title="Daya Panel"
-            value={Number(status.panelPower ?? 0).toFixed(0)}
-            unit=" W"
-            tone="violet"
-          />
-
-          <Metric
             icon={BatteryCharging}
             title="Tegangan Baterai"
             value={Number(status.batteryVoltage ?? 0).toFixed(2)}
@@ -260,7 +258,7 @@ export default function Home() {
 
           <Metric
             icon={Gauge}
-            title="Baterai"
+            title="Persentase Baterai"
             value={Number(status.batteryPercent ?? 0).toFixed(0)}
             unit=" %"
             tone="green"
@@ -268,8 +266,40 @@ export default function Home() {
 
           <Metric
             icon={Zap}
-            title="Energi"
-            value={Number(status.energyWh ?? 0).toFixed(0)}
+            title="Tegangan Pompa"
+            value={Number(sensorStatus.pumpVoltage ?? 0).toFixed(2)}
+            unit=" V"
+            tone="blue"
+          />
+
+          <Metric
+            icon={Activity}
+            title="Arus Pompa"
+            value={
+              pumpCurrentValid
+                ? Number(sensorStatus.pumpCurrent ?? 0).toFixed(2)
+                : "--"
+            }
+            unit={pumpCurrentValid ? " A" : ""}
+            tone="violet"
+          />
+
+          <Metric
+            icon={Zap}
+            title="Daya Pompa"
+            value={
+              pumpCurrentValid
+                ? Number(sensorStatus.pumpPower ?? 0).toFixed(2)
+                : "--"
+            }
+            unit={pumpCurrentValid ? " W" : ""}
+            tone="amber"
+          />
+
+          <Metric
+            icon={Activity}
+            title="Energi Pompa"
+            value={Number(status.energyWh ?? 0).toFixed(2)}
             unit=" Wh"
             tone="amber"
           />
@@ -282,10 +312,40 @@ export default function Home() {
                 ? "--"
                 : Number(status.soilPercent ?? 0).toFixed(1)
             }
-            unit=" %"
+            unit={status.soilOK === false ? "" : " %"}
             tone="blue"
           />
+
+          <Metric
+            icon={BatteryCharging}
+            title="Arus Baterai"
+            value={
+              batteryCurrentValid
+                ? Number(sensorStatus.batteryCurrent ?? 0).toFixed(2)
+                : "--"
+            }
+            unit={batteryCurrentValid ? " A" : ""}
+            tone="green"
+          />
+
+          <Metric
+            icon={Zap}
+            title="Daya Baterai"
+            value={
+              batteryCurrentValid
+                ? Number(sensorStatus.batteryPower ?? 0).toFixed(2)
+                : "--"
+            }
+            unit={batteryCurrentValid ? " W" : ""}
+            tone="green"
+          />
         </div>
+
+        <p className="helper" style={{ marginTop: 12 }}>
+          Arus dan daya baterai belum ditampilkan karena firmware saat ini
+          belum mengukur arus baterai dengan shunt yang sesuai. Tegangan
+          baterai tetap dipantau melalui INA226.
+        </p>
 
         <div className="main-grid">
           <section className="panel pump-panel">
